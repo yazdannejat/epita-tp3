@@ -31,3 +31,8 @@ branch = true
 [tool.coverage.report]
 show_missing = true
 fail_under = 85
+
+[dependency-groups]
+dev = [
+    "pytest-cov>=7.1.0",
+]
