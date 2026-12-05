@@ -1,4 +1,3 @@
-
 """Cycle 3: Tests for PaymentService, monkeypatching, and external isolation.
 
 Lead Test Engineer: Student C
@@ -170,5 +169,5 @@ def test_pay_with_discount_insufficient_funds_raises(
 
     assert (
         funded_repo.get_wallet("bob.epita").balance_cents
-        == 2000
-    )
+        ==2000
+    ) 
