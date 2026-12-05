@@ -1,7 +1,9 @@
+
 """Payment orchestration and external notification service layer."""
 
 import os
 import requests
+
 from campuspay.exceptions import (
     InsufficientFundsError,
     MissingApiKeyError,
@@ -14,43 +16,103 @@ from campuspay.wallet import calculate_discount
 class PaymentService:
     """Service orchestrating payments, discount application, and third-party notifications."""
 
-    DEFAULT_NOTIFICATION_URL = "https://api.campuspay-notifications.internal/v1/notify"
+    DEFAULT_NOTIFICATION_URL = (
+        "https://api.campuspay-notifications.internal/v1/notify"
+    )
 
-    def __init__(self, repo: WalletRepository, notification_url: str = DEFAULT_NOTIFICATION_URL) -> None:
+    def __init__(
+        self,
+        repo: WalletRepository,
+        notification_url: str = DEFAULT_NOTIFICATION_URL
+    ) -> None:
         self.repo = repo
         self.notification_url = notification_url
 
-    def send_payment_notification(self, student_id: str, amount_cents: int, message: str) -> bool:
-        """Sends an outbound notification via external HTTP API.
+    def send_payment_notification(
+        self,
+        student_id: str,
+        amount_cents: int,
+        message: str
+    ) -> bool:
+        """Sends an outbound notification via external HTTP API."""
 
-        Requirements:
-            1. Reads the API key from environment variable: os.getenv("CAMPUSPAY_API_KEY").
-               If missing or empty, raises MissingApiKeyError("CAMPUSPAY_API_KEY not configured").
-            2. Sends an HTTP POST request to self.notification_url using requests.post:
-               - headers: {"Authorization": f"Bearer {api_key}"}
-               - json payload: {"student_id": student_id, "amount_cents": amount_cents, "message": message}
-               - timeout: 5.0 seconds
-            3. If requests raises any requests.exceptions.RequestException (e.g. ConnectionError, Timeout),
-               catch it and raise NotificationFailedError("Failed to reach notification gateway") from err.
-            4. If response.status_code != 200, raise NotificationFailedError(f"HTTP error: {response.status_code}").
-            5. Returns True on success.
-        """
-        # TODO [Student A - Cycle 3]: Implement send_payment_notification!
-        raise NotImplementedError("Student A: implement send_payment_notification in Cycle 3!")
+        # 1. Read API key
+        api_key = os.getenv("CAMPUSPAY_API_KEY")
 
-    def pay_with_discount(self, student_id: str, amount_cents: int, item_name: str) -> int:
-        """Applies student discount, deducts balance, and triggers notification.
+        if not api_key:
+            raise MissingApiKeyError(
+                "CAMPUSPAY_API_KEY not configured"
+            )
 
-        Args:
-            student_id: The student making the purchase.
-            amount_cents: Original price of item before discount.
-            item_name: Description of the item.
+        # 2. Prepare request
+        headers = {
+            "Authorization": f"Bearer {api_key}"
+        }
 
-        Returns:
-            The final price in cents actually charged to the wallet.
+        payload = {
+            "student_id": student_id,
+            "amount_cents": amount_cents,
+            "message": message
+        }
 
-        Raises:
-            InsufficientFundsError: If wallet balance is less than final charged price.
-        """
-        # TODO [Student A - Cycle 3]: Implement pay_with_discount!
-        raise NotImplementedError("Student A: implement pay_with_discount in Cycle 3!")
+        # 3. Send HTTP POST request
+        try:
+            response = requests.post(
+                self.notification_url,
+                headers=headers,
+                json=payload,
+                timeout=5.0
+            )
+
+        except requests.exceptions.RequestException as err:
+            raise NotificationFailedError(
+                "Failed to reach notification gateway"
+            ) from err
+
+        # 4. Check HTTP response
+        if response.status_code != 200:
+            raise NotificationFailedError(
+                f"HTTP error: {response.status_code}"
+            )
+
+        # 5. Successful notification
+        return True
+
+    def pay_with_discount(
+        self,
+        student_id: str,
+        amount_cents: int,
+        item_name: str
+    ) -> int:
+        """Applies student discount, deducts balance, and triggers notification."""
+
+        # 1. Retrieve student wallet
+        wallet = self.repo.get_wallet(student_id)
+
+        # 2. Calculate discount
+        discount = calculate_discount(
+            amount_cents,
+            wallet.profile
+        )
+
+        # 3. Calculate final price
+        final_price = amount_cents - discount
+
+        # 4. Check sufficient funds BEFORE modifying balance
+        if wallet.balance_cents < final_price:
+            raise InsufficientFundsError(
+                f"Insufficient funds for purchase: {student_id}"
+            )
+
+        # 5. Deduct payment
+        wallet.balance_cents -= final_price
+
+        # 6. Send notification
+        self.send_payment_notification(
+            student_id=student_id,
+            amount_cents=final_price,
+            message=f"Payment for {item_name}"
+        )
+
+        # 7. Return final charged amount
+        return final_price
